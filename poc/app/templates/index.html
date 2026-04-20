@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Commercial Banking AI - PoC v3</title>
+  <link rel="stylesheet" href="/static/css/app.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">HS</span>
+      <div>
+        <div class="brand-title">Commercial Banking AI</div>
+        <div class="brand-sub">Revenue &amp; Leads Orchestration - PoC v3</div>
+      </div>
+    </div>
+    <div class="role-switcher">
+      <label>Role</label>
+      <select id="role-select">
+        <option value="product_user">Product User</option>
+        <option value="manager">Manager</option>
+        <option value="rm">RM</option>
+      </select>
+      <select id="rm-select" class="hidden">
+      </select>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="campaign">Campaign</button>
+    <button class="tab" data-tab="sales_lead">Sales Lead</button>
+    <button class="tab" data-tab="dashboard">Dashboard</button>
+  </nav>
+
+  <main>
+    <!-- ================= Campaign Tab ================= -->
+    <section id="tab-campaign" class="tab-panel active">
+      <div id="campaign-list-view">
+        <div class="panel-head">
+          <h2>Campaigns</h2>
+          <div class="actions">
+            <button id="btn-new-campaign" class="primary pu-only">+ New Campaign</button>
+            <button id="btn-delete-campaigns" class="danger mgr-only" disabled>Delete selected</button>
+          </div>
+        </div>
+        <div class="table-filter-row">
+          <input type="text" id="campaign-filter-text" placeholder="Filter by name or product..." />
+          <select id="campaign-filter-status">
+            <option value="">All statuses</option>
+            <option value="in_progress">In Progress</option>
+            <option value="pending_approval">Pending Approval</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+            <option value="abandoned">Abandoned</option>
+          </select>
+        </div>
+        <table class="data-table sortable" id="campaigns-table">
+          <thead>
+            <tr>
+              <th class="col-check mgr-only"><input type="checkbox" id="campaign-select-all" /></th>
+              <th data-sort="id">ID</th>
+              <th data-sort="name">Name</th>
+              <th data-sort="products">Products</th>
+              <th data-sort="status">Status</th>
+              <th data-sort="target_client_count">Target Clients</th>
+              <th data-sort="assigned_case_count">Cases Assigned</th>
+              <th data-sort="created_at">Created</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div id="campaign-detail-view" class="hidden">
+        <div class="panel-head">
+          <button class="link" id="btn-back-to-campaigns">&larr; Back</button>
+          <input type="text" id="campaign-name-input" class="campaign-name-input" placeholder="Campaign name" />
+          <span id="campaign-status-pill" class="pill"></span>
+        </div>
+
+        <!-- Rejected comment banner -->
+        <div id="rejected-banner" class="banner banner-reject hidden">
+          <strong>Rejected by management.</strong>
+          <span id="rejected-comment"></span>
+        </div>
+
+        <!-- Post-approval: show generated sales leads summary + link (pinned to top for quick access) -->
+        <section class="card hidden" id="generated-leads-card">
+          <div class="card-head">
+            <h3>Generated Sales Leads</h3>
+            <button class="link" id="btn-view-sales-leads">View all &rarr;</button>
+          </div>
+          <div id="generated-leads-summary" class="muted"></div>
+          <div class="lead-status-breakdown" id="lead-status-breakdown"></div>
+        </section>
+
+        <!-- Section 1: Products -->
+        <section class="card" id="products-card">
+          <header class="card-head">
+            <h3>1. Define Product(s)</h3>
+          </header>
+          <div id="products-picker" class="chip-grid"></div>
+
+          <div id="product-dirty-banner" class="product-dirty-banner hidden">
+            <span>Selected products have changed. You may want to re-align the client selection and business case.</span>
+            <div class="dirty-actions pu-only">
+              <button id="btn-refine-after-product" class="primary">Refine client selection &amp; business case with AI</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Section 2: Client Selection -->
+        <section class="card">
+          <header class="card-head">
+            <h3>2. Client Selection</h3>
+          </header>
+
+          <label class="field-label">Selection criteria (editable)</label>
+          <textarea id="selection-criteria" rows="7" placeholder="Example:
+- industry: Manufacturing
+- segment: BBPM
+- annual_revenue_hkd >= 15000000
+- engagement_score >= 0.7"></textarea>
+
+          <div id="criteria-rationale" class="rationale-list"></div>
+
+          <div class="mini-prompt pu-only">
+            <input type="text" id="criteria-prompt" placeholder="Optional: describe what to refine (leave blank to let AI align with selected products)" />
+            <button id="btn-refine-criteria" class="primary">Refine with AI</button>
+          </div>
+
+          <div class="retrieval-controls pu-only">
+            <button id="btn-generate-clients">Generate client list</button>
+            <span id="matched-count" class="muted"></span>
+            <button id="btn-download-csv" class="secondary hidden">Download CSV</button>
+          </div>
+
+          <!-- Manager view of client count -->
+          <div id="manager-client-count" class="muted mgr-only hidden"></div>
+
+          <details id="sample-rows-details" class="hidden">
+            <summary>Preview sample matched clients</summary>
+            <div id="sample-rows"></div>
+          </details>
+        </section>
+
+        <!-- Section 3: Business Case -->
+        <section class="card">
+          <header class="card-head">
+            <h3>3. Business Case</h3>
+          </header>
+
+          <div id="business-case-grid" class="bc-grid"></div>
+
+          <div id="bc-rationale" class="rationale-list"></div>
+
+          <div class="mini-prompt pu-only">
+            <input type="text" id="bc-prompt" placeholder="Optional: refine the business case (leave blank to let AI re-align to selected products)" />
+            <button id="btn-refine-bc" class="primary">Refine with AI</button>
+          </div>
+        </section>
+
+        <!-- Actions -->
+        <div class="action-row">
+          <button id="btn-save-campaign" class="secondary">Save</button>
+          <button id="btn-submit-campaign" class="primary pu-only">Submit for approval</button>
+          <button id="btn-abandon-campaign" class="danger pu-only">Abandon</button>
+
+          <!-- Manager approve/reject (only pending) -->
+          <div class="mgr-only approval-block hidden" id="approval-block">
+            <textarea id="approval-comment" placeholder="Optional comment / suggestion"></textarea>
+            <button id="btn-approve" class="primary">Approve</button>
+            <button id="btn-reject" class="danger">Reject</button>
+          </div>
+        </div>
+
+        <div id="compliance-panel" class="banner banner-warn hidden"></div>
+      </div>
+
+      <!-- New campaign entry-mode modal -->
+      <div id="new-campaign-modal" class="modal hidden">
+        <div class="modal-inner">
+          <h3>Create a campaign</h3>
+          <p class="muted">Pick an entry mode, then click Create.</p>
+          <div class="entry-modes">
+            <button type="button" id="btn-mode-blank" class="mode-card" data-mode="blank">
+              <h4>Blank Proposal</h4>
+              <p>Start with no prefilled information.</p>
+            </button>
+            <button type="button" id="btn-mode-ai" class="mode-card" data-mode="ai">
+              <h4>AI Proposal</h4>
+              <p>Let AI propose a campaign idea, selection criteria, and business case.</p>
+            </button>
+          </div>
+          <div id="ai-mode-inputs" class="hidden">
+            <label>Primary product category</label>
+            <select id="ai-product-category">
+              <option value="Trade">Trade</option>
+              <option value="Lending">Lending</option>
+              <option value="Markets">Markets</option>
+              <option value="Deposit">Deposit</option>
+              <option value="Cash Management">Cash Management</option>
+              <option value="Wealth">Wealth</option>
+            </select>
+            <label>Target segment</label>
+            <select id="ai-target-segment">
+              <option value="BBRM">BBRM</option>
+              <option value="BBPM" selected>BBPM</option>
+              <option value="Mass">Mass</option>
+            </select>
+          </div>
+          <div class="modal-actions">
+            <button class="link" id="btn-close-new-campaign">Cancel</button>
+            <button id="btn-create-campaign" class="primary" disabled>Create</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Sales Lead Tab ================= -->
+    <section id="tab-sales_lead" class="tab-panel">
+      <div id="leads-list-view">
+        <div class="panel-head">
+          <h2>Sales Leads</h2>
+          <div class="actions">
+            <button id="btn-dispatch-leads" class="primary mgr-only" disabled>Dispatch selected</button>
+            <button id="btn-delete-leads" class="danger mgr-only" disabled>Delete selected</button>
+          </div>
+        </div>
+        <div id="leads-scope-banner" class="banner hidden">
+          Showing sales leads for <strong id="leads-scope-name"></strong>.
+          <button class="link" id="btn-clear-campaign-scope">Clear filter</button>
+        </div>
+        <div class="table-filter-row">
+          <input type="text" id="lead-filter-text" placeholder="Filter by client, campaign or RM..." />
+          <select id="lead-status-filter">
+            <option value="">All statuses</option>
+            <option value="unassigned">Unassigned</option>
+            <option value="assigned">Assigned</option>
+            <option value="in_progress">In Progress</option>
+            <option value="rejected">Rejected</option>
+            <option value="won">Won</option>
+            <option value="lost">Lost</option>
+          </select>
+        </div>
+        <table class="data-table sortable" id="leads-table">
+          <thead>
+            <tr>
+              <th class="col-check mgr-only"><input type="checkbox" id="lead-select-all" /></th>
+              <th data-sort="id">ID</th>
+              <th data-sort="campaign_name">Campaign</th>
+              <th data-sort="client_name">Client</th>
+              <th data-sort="status">Status</th>
+              <th data-sort="assigned_to_label">Assigned to</th>
+              <th data-sort="lead_score">Score</th>
+              <th data-sort="sla_due_at">SLA</th>
+              <th data-sort="created_at">Created</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div id="lead-detail-view" class="hidden">
+        <div class="panel-head">
+          <button class="link" id="btn-back-to-leads">&larr; Back</button>
+          <h2 id="lead-detail-title">Sales Lead</h2>
+          <span id="lead-status-pill" class="pill"></span>
+        </div>
+
+        <section class="card">
+          <h3>Campaign &amp; Products</h3>
+          <div id="lead-campaign-info"></div>
+        </section>
+
+        <section class="card">
+          <h3>Why this is a good lead</h3>
+          <div id="lead-insight-block"></div>
+          <div class="score-row">
+            <span>Lead score:</span>
+            <span id="lead-score-bar" class="score-bar"><span class="score-fill"></span></span>
+            <span id="lead-score-value" class="score-value"></span>
+          </div>
+          <details>
+            <summary>Score rationale</summary>
+            <pre id="lead-score-rationale"></pre>
+          </details>
+        </section>
+
+        <section class="card">
+          <h3>Client Background (campaign-relevant)</h3>
+          <div id="lead-client-background"></div>
+        </section>
+
+        <section class="card">
+          <h3>Campaign Details</h3>
+          <div id="lead-campaign-details"></div>
+        </section>
+
+        <!-- RM action zone -->
+        <section class="card rm-only" id="rm-action-card">
+          <div id="rm-assigned-actions" class="hidden">
+            <button id="btn-lead-accept" class="primary">Accept</button>
+            <button id="btn-lead-reject" class="danger">Reject</button>
+          </div>
+
+          <div id="rm-in-progress-actions" class="hidden">
+            <h3>Notes</h3>
+            <table class="notes-table">
+              <thead><tr><th>Note</th><th>Updated</th><th></th></tr></thead>
+              <tbody id="notes-tbody"></tbody>
+            </table>
+            <div class="note-editor">
+              <textarea id="new-note-text" rows="3" placeholder="Write a note..."></textarea>
+              <div class="note-actions">
+                <button id="btn-rephrase">AI Rephrase</button>
+                <button id="btn-save-note" class="primary">Save note</button>
+              </div>
+            </div>
+
+            <div class="divider"></div>
+
+            <h3>Close case</h3>
+            <select id="close-outcome">
+              <option value="">Select outcome</option>
+              <option value="won">Won</option>
+              <option value="lost">Lost</option>
+            </select>
+            <textarea id="close-note" rows="2" placeholder="Deal outcome details"></textarea>
+            <button id="btn-close-case" class="primary">Close case</button>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ================= Dashboard Tab ================= -->
+    <section id="tab-dashboard" class="tab-panel">
+      <div class="panel-head">
+        <h2>Dashboard</h2>
+        <span id="dashboard-scope" class="muted"></span>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-label">Utilisation rate</div>
+          <div class="kpi-value"><span id="kpi-utilisation">-</span><span class="pct">%</span></div>
+          <div class="kpi-sub" id="kpi-utilisation-sub"></div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Win rate</div>
+          <div class="kpi-value"><span id="kpi-winrate">-</span><span class="pct">%</span></div>
+          <div class="kpi-sub" id="kpi-winrate-sub"></div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Active cases</div>
+          <div class="kpi-value"><span id="kpi-active">-</span></div>
+          <div class="kpi-sub" id="kpi-active-sub"></div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Deals closed</div>
+          <div class="kpi-value"><span id="kpi-closed">-</span></div>
+          <div class="kpi-sub" id="kpi-closed-sub"></div>
+        </div>
+      </div>
+
+      <div class="dash-grid">
+        <section class="card">
+          <h3>Top Campaigns (global)</h3>
+          <table class="data-table">
+            <thead><tr><th>Name</th><th>Leads</th><th>Won</th><th>Win rate</th></tr></thead>
+            <tbody id="top-campaigns-tbody"></tbody>
+          </table>
+        </section>
+        <section class="card">
+          <h3>Top RMs (global)</h3>
+          <table class="data-table">
+            <thead><tr><th>RM</th><th>Segment</th><th>Total leads</th><th>Won</th><th>Win rate</th></tr></thead>
+            <tbody id="top-rms-tbody"></tbody>
+          </table>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
